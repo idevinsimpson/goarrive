@@ -22,9 +22,10 @@ type WorkoutTarget = {
   onAdded: (movement: { id: string; data: Record<string, unknown> }) => void;
 };
 
-export default function CoachMovementLibrary({ onClose, workoutTarget }: {
+export default function CoachMovementLibrary({ onClose, workoutTarget, sheetHeight }: {
   onClose: () => void;
   workoutTarget?: WorkoutTarget;
+  sheetHeight?: number;
 }) {
   const { user, effectiveUid, adminCoachOverride } = useAuth();
   // In View as Coach, only the dedicated workout picker can use the real admin
@@ -103,7 +104,7 @@ export default function CoachMovementLibrary({ onClose, workoutTarget }: {
       const copied = await runTransaction(db, async (transaction) => {
         const sourceSnap = await transaction.get(source);
         const data = sourceSnap.data();
-        if (!data) throw new Error('The source movement no longer exists.');
+        if (!data || data.coachId !== row.data.coachId) throw new Error('The source movement no longer matches.');
         const tenantId = workoutTarget ? workoutTarget.tenantId || effectiveUid : string(claims.tenantId) || effectiveUid;
         const snapshot = buildCoachMovementCopy(data, row.id, effectiveUid, tenantId, row.owner, allowPrivate);
         const existing = await transaction.get(target);
@@ -133,9 +134,8 @@ export default function CoachMovementLibrary({ onClose, workoutTarget }: {
     data.name, owner, data.equipment, data.primaryMuscles, data.secondaryMuscles, data.muscleGroups,
   ]));
 
-  return (
-    <Modal visible animationType="slide" onRequestClose={copying ? () => {} : onClose}>
-      <SafeAreaView style={s.root}>
+  const content = (
+    <>
         <View style={s.header}>
           <Text accessibilityRole="header" style={s.title}>{selected ? 'Movement preview' : 'All Coaches'}</Text>
           <Pressable accessibilityRole="button" disabled={copying} onPress={selected ? () => { setPlaying(false); setConfirmPrivate(false); setSelected(null); } : onClose}>
@@ -203,7 +203,13 @@ export default function CoachMovementLibrary({ onClose, workoutTarget }: {
             </Pressable> : null}
           />
         </>}
-      </SafeAreaView>
+    </>
+  );
+  return sheetHeight !== undefined ? (
+    <View style={[s.root, { flex: undefined, height: sheetHeight }]}>{content}</View>
+  ) : (
+    <Modal visible animationType="slide" onRequestClose={copying ? () => {} : onClose}>
+      <SafeAreaView style={s.root}>{content}</SafeAreaView>
     </Modal>
   );
 }

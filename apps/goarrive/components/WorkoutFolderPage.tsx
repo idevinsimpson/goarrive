@@ -345,7 +345,7 @@ export default function WorkoutFolderPage({
   onOpenMovement,
   onDuplicated,
 }: WorkoutFolderPageProps) {
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { user, effectiveUid, adminCoachOverride } = useAuth();
   const [verifiedAdmin, setVerifiedAdmin] = useState<typeof user>(null);
   useEffect(() => {
@@ -3135,26 +3135,11 @@ export default function WorkoutFolderPage({
         </Pressable>
       </Modal>
 
-      {canAddCrossCoach && crossCoachBlockIdx !== null && (
-        <CoachMovementLibrary
-          key={`${coachId}/${workoutId}/${crossCoachBlockIdx}`}
-          onClose={() => setCrossCoachBlockIdx(null)}
-          workoutTarget={{
-            coachId,
-            tenantId: typeof originalData?.tenantId === 'string' ? originalData.tenantId : tenantId,
-            coachName: adminCoachOverride?.coachName,
-            onAdded: ({ id, data }) => {
-              if (data.coachId === coachId) addMovementToBlock(crossCoachBlockIdx, toMovementOption(id, data, coachId));
-              setCrossCoachBlockIdx(null);
-            },
-          }}
-        />
-      )}
-
       {/* ── Movement Picker Modal ───────────────────────────────────────── */}
       <ModalSheet
-        visible={showMovementPicker}
+        visible={showMovementPicker || (canAddCrossCoach && crossCoachBlockIdx !== null)}
         onClose={() => {
+          setCrossCoachBlockIdx(null);
           setShowMovementPicker(false);
           setMovementPickerBlockIdx(null);
           setMovementSearch('');
@@ -3168,6 +3153,23 @@ export default function WorkoutFolderPage({
         backdropColor="rgba(0,0,0,0.7)"
         borderRadius={24}
       >
+      {canAddCrossCoach && crossCoachBlockIdx !== null ? (
+        <CoachMovementLibrary
+          key={`${coachId}/${workoutId}/${crossCoachBlockIdx}`}
+          sheetHeight={Math.min(630, screenHeight * 0.72)}
+          onClose={() => setCrossCoachBlockIdx(null)}
+          workoutTarget={{
+            coachId,
+            tenantId: typeof originalData?.tenantId === 'string' ? originalData.tenantId : tenantId,
+            coachName: adminCoachOverride?.coachName,
+            onAdded: ({ id, data }) => {
+              if (data.coachId === coachId) addMovementToBlock(crossCoachBlockIdx, toMovementOption(id, data, coachId));
+              setCrossCoachBlockIdx(null);
+            },
+          }}
+        />
+      ) : (<>
+
             <View style={st.pickerHeader}>
               <Text style={st.pickerTitle}>Add Movement</Text>
               <Pressable onPress={() => {
@@ -3286,6 +3288,7 @@ export default function WorkoutFolderPage({
                 <Text style={st.pickerEmpty}>No movements found</Text>
               )}
             </ScrollView>
+        </>)}
       </ModalSheet>
 
       {/* ── Follow-Along Asset Picker Modal ────────────────────────────── */}

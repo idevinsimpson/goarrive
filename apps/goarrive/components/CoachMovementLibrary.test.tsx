@@ -163,7 +163,7 @@ it('adds movements from two coaches to one destination workout after private con
     ? { data: () => shared }
     : id === 'lunge' ? { data: () => privateMove } : { exists: () => false });
   const onAdded = vi.fn();
-  await render(<CoachMovementLibrary onClose={() => {}} workoutTarget={{
+  await render(<CoachMovementLibrary onClose={() => {}} sheetHeight={580} workoutTarget={{
     coachId: 'destination', tenantId: 'destination-tenant', coachName: 'Coach C', onAdded,
   }} />);
   await click('Step-up');
@@ -204,4 +204,13 @@ it('does not open the standalone admin library in View as Coach', async () => {
   fake.effectiveUid = 'destination';
   await render(<CoachMovementLibrary onClose={() => {}} />);
   expect(fake.docs).not.toHaveBeenCalled();
+});
+
+it('does not copy if the source belongs to a different coach than the preview', async () => {
+  fake.read.mockResolvedValue({ data: () => ({ ...shared, coachId: 'changed-owner' }) });
+  await render(<CoachMovementLibrary onClose={() => {}} />);
+  await click('Step-up');
+  await click('Add a copy to My Movements');
+  expect(byText('Could not add this movement. It may be unavailable or its copy may be archived.')).toBeTruthy();
+  expect(fake.set).not.toHaveBeenCalled();
 });
