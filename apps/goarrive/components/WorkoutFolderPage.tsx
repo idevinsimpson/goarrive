@@ -30,6 +30,8 @@ import {
   Switch,
 } from 'react-native';
 import ModalSheet from './ModalSheet';
+import CoachMovementLibrary from './CoachMovementLibrary';
+import { useAuth } from '../lib/AuthContext';
 import {
   doc,
   getDoc,
@@ -62,6 +64,7 @@ import { buildDefaultIntroScript } from '../utils/workoutIntroAnnouncement';
 import VideoCropModal, { CropValues } from './VideoCropModal';
 import { FB, FH } from '../lib/theme';
 import { CONTENT_BOTTOM_CLEARANCE } from '../lib/tabBarStyle';
+import { copyPlaybackFields, hasMovementLibraryRole } from '../lib/coachMovementLibrary';
 import { MUSIC_STYLE_OPTIONS, MUSIC_VOLUME_OPTIONS } from '../constants/musicStyles';
 import PosterThumb from './PosterThumb';
 import { type MarketingCtaConfig } from './WorkoutFunnelCTA';
@@ -140,6 +143,13 @@ interface BlockMovement {
   notes?: string;
   thumbnailUrl?: string;
   posterUrl?: string;
+  videoUrl?: string;
+  mediaUrl?: string;
+  cropScale?: number;
+  cropTranslateX?: number;
+  cropTranslateY?: number;
+  privateCoachLibraryCopy?: boolean;
+  showOnPreview?: boolean;
   swapSides?: boolean;
   swapMode?: 'split' | 'duplicate';
   swapWindowSec?: number;
@@ -194,9 +204,31 @@ interface MovementOption {
   posterUrl?: string | null;
   mediaUrl?: string | null;
   videoUrl?: string | null;
+  libraryPlayback?: ReturnType<typeof copyPlaybackFields>;
   swapSides?: boolean;
   swapMode?: 'split' | 'duplicate';
   swapWindowSec?: number;
+}
+
+function toMovementOption(id: string, d: Record<string, any>, coachId: string): MovementOption {
+  return ({
+      libraryPlayback: d.isCoachLibraryCopy === true && d.coachId === coachId ? copyPlaybackFields(d) : undefined,
+      id,
+      name: d.name ?? '',
+      category: d.category ?? '',
+      equipment: d.equipment ?? undefined,
+      muscleGroups: d.muscleGroups ?? undefined,
+      primaryMuscles: d.primaryMuscles ?? undefined,
+      secondaryMuscles: d.secondaryMuscles ?? undefined,
+      difficulty: d.difficulty ?? undefined,
+      thumbnailUrl: d.thumbnailUrl ?? null,
+      posterUrl: d.posterUrl ?? d.thumbnailImageUrl ?? null,
+      mediaUrl: d.mediaUrl ?? null,
+      videoUrl: d.videoUrl ?? null,
+      swapSides: d.swapSides ?? false,
+      swapMode: d.swapMode ?? undefined,
+      swapWindowSec: d.swapWindowSec ?? undefined,
+  });
 }
 
 interface FollowAlongOption {
@@ -314,6 +346,17 @@ export default function WorkoutFolderPage({
   onDuplicated,
 }: WorkoutFolderPageProps) {
   const { width: screenWidth } = useWindowDimensions();
+  const { user, effectiveUid, adminCoachOverride } = useAuth();
+  const [verifiedAdmin, setVerifiedAdmin] = useState<typeof user>(null);
+  useEffect(() => {
+    let current = true;
+    if (user) {
+      void user.getIdTokenResult().then(({ claims }) => {
+        if (current) setVerifiedAdmin(hasMovementLibraryRole(claims) ? user : null);
+      }).catch(() => { if (current) setVerifiedAdmin(null); });
+    }
+    return () => { current = false; };
+  }, [user]);
 
   // ── Grid layout (HALF the Build library card size) ──────────────────────
   const availableWidth = screenWidth - GRID_PADDING * 2;
@@ -468,6 +511,9 @@ export default function WorkoutFolderPage({
   const [addBlockAtIndex, setAddBlockAtIndex] = useState<number | null>(null);
   const [showMovementPicker, setShowMovementPicker] = useState(false);
   const [movementPickerBlockIdx, setMovementPickerBlockIdx] = useState<number | null>(null);
+  const [crossCoachBlockIdx, setCrossCoachBlockIdx] = useState<number | null>(null);
+  const canAddCrossCoach = !!user && verifiedAdmin === user && coachId === effectiveUid &&
+    originalData?.coachId === coachId && (!adminCoachOverride || adminCoachOverride.coachId === coachId);
   const [movementSearch, setMovementSearch] = useState('');
   const [pickerEquipmentFilter, setPickerEquipmentFilter] = useState('All');
   const [pickerMuscleGroupFilter, setPickerMuscleGroupFilter] = useState('All');
@@ -856,6 +902,7 @@ export default function WorkoutFolderPage({
                   notes: m.notes ?? '',
                   thumbnailUrl: m.thumbnailUrl ?? undefined,
                   posterUrl: m.posterUrl ?? undefined,
+                  ...copyPlaybackFields(m),
                   swapSides: m.swapSides ?? undefined,
                   swapMode: m.swapMode ?? undefined,
                   swapWindowSec: m.swapWindowSec ?? undefined,
@@ -917,23 +964,7 @@ export default function WorkoutFolderPage({
     const coachMap = new Map<string, MovementOption>();
     const globalMap = new Map<string, MovementOption>();
 
-    const toOption = (id: string, d: Record<string, any>): MovementOption => ({
-      id,
-      name: d.name ?? '',
-      category: d.category ?? '',
-      equipment: d.equipment ?? undefined,
-      muscleGroups: d.muscleGroups ?? undefined,
-      primaryMuscles: d.primaryMuscles ?? undefined,
-      secondaryMuscles: d.secondaryMuscles ?? undefined,
-      difficulty: d.difficulty ?? undefined,
-      thumbnailUrl: d.thumbnailUrl ?? null,
-      posterUrl: d.posterUrl ?? d.thumbnailImageUrl ?? null,
-      mediaUrl: d.mediaUrl ?? null,
-      videoUrl: d.videoUrl ?? null,
-      swapSides: d.swapSides ?? false,
-      swapMode: d.swapMode ?? undefined,
-      swapWindowSec: d.swapWindowSec ?? undefined,
-    });
+
 
     const mergeAndSet = () => {
       // Coach wins on dedupe; build coach list first, then append non-duplicate globals
@@ -953,7 +984,7 @@ export default function WorkoutFolderPage({
       coachMap.clear();
       snap.forEach((d) => {
         const data = d.data();
-        if (!data.isArchived) coachMap.set(d.id, toOption(d.id, data));
+        if (!data.isArchived) coachMap.set(d.id, toMovementOption(d.id, data, coachId));
       });
       mergeAndSet();
     }, (err) => console.error('[WorkoutFolder] Coach movements snapshot error:', err));
@@ -962,7 +993,7 @@ export default function WorkoutFolderPage({
       globalMap.clear();
       snap.forEach((d) => {
         const data = d.data();
-        if (!data.isArchived) globalMap.set(d.id, toOption(d.id, data));
+        if (!data.isArchived) globalMap.set(d.id, toMovementOption(d.id, data, coachId));
       });
       mergeAndSet();
     }, (err) => console.error('[WorkoutFolder] Global movements snapshot error:', err));
@@ -1170,6 +1201,7 @@ export default function WorkoutFolderPage({
               notes: m.notes ?? '',
               thumbnailUrl: m.thumbnailUrl ?? undefined,
               posterUrl: m.posterUrl ?? undefined,
+              ...copyPlaybackFields(m),
               swapSides: m.swapSides ?? undefined,
               swapMode: m.swapMode ?? undefined,
               swapWindowSec: m.swapWindowSec ?? undefined,
@@ -1268,11 +1300,13 @@ export default function WorkoutFolderPage({
           demoDurationSec: b.demoDurationSec ?? DEFAULT_DEMO_DURATION_SEC,
           movements: (b.movements ?? []).map((m) => ({
             movementId: m.movementId, movementName: m.movementName,
+            hidden: m.hidden ?? undefined,
             sets: m.sets ?? undefined, reps: m.reps ?? undefined,
             weight: m.weight ?? undefined,
             durationSec: m.durationSec ?? undefined, restSec: m.restSec ?? undefined,
             notes: m.notes ?? '', thumbnailUrl: m.thumbnailUrl ?? undefined,
             posterUrl: m.posterUrl ?? undefined,
+            ...copyPlaybackFields(m),
             swapSides: m.swapSides ?? undefined,
             swapMode: m.swapMode ?? undefined,
             swapWindowSec: m.swapWindowSec ?? undefined,
@@ -1360,11 +1394,13 @@ export default function WorkoutFolderPage({
             demoDurationSec: b.demoDurationSec ?? DEFAULT_DEMO_DURATION_SEC,
             movements: (b.movements ?? []).map((m) => ({
               movementId: m.movementId, movementName: m.movementName,
+              hidden: m.hidden ?? undefined,
               sets: m.sets ?? undefined, reps: m.reps ?? undefined,
               weight: m.weight ?? undefined,
               durationSec: m.durationSec ?? undefined, restSec: m.restSec ?? undefined,
               notes: m.notes ?? '', thumbnailUrl: m.thumbnailUrl ?? undefined,
               posterUrl: m.posterUrl ?? undefined,
+              ...copyPlaybackFields(m),
               swapSides: m.swapSides ?? undefined,
               swapMode: m.swapMode ?? undefined,
               swapWindowSec: m.swapWindowSec ?? undefined,
@@ -1822,6 +1858,7 @@ export default function WorkoutFolderPage({
 
   // ── Movement operations ───────────────────────────────────────────────────
   const addMovementToBlock = useCallback((blockIdx: number, movement: MovementOption) => {
+    if (!blocks[blockIdx] || NO_MOVEMENT_BLOCKS.includes(blocks[blockIdx].type)) return;
     const newBlocks = [...blocks];
     const next: BlockMovement = {
       movementId: movement.id,
@@ -1831,11 +1868,12 @@ export default function WorkoutFolderPage({
       sets: 1,
       thumbnailUrl: movement.thumbnailUrl ?? movement.mediaUrl ?? undefined,
       posterUrl: movement.posterUrl ?? undefined,
+      ...movement.libraryPlayback,
     };
     next.swapSides = movement.swapSides ?? false;
     next.swapMode = movement.swapMode ?? 'split';
     next.swapWindowSec = movement.swapWindowSec ?? 5;
-    newBlocks[blockIdx].movements.push(next);
+    newBlocks[blockIdx] = { ...newBlocks[blockIdx], movements: [...newBlocks[blockIdx].movements, next] };
     updateBlocks(newBlocks);
   }, [blocks, updateBlocks]);
 
@@ -3097,6 +3135,22 @@ export default function WorkoutFolderPage({
         </Pressable>
       </Modal>
 
+      {canAddCrossCoach && crossCoachBlockIdx !== null && (
+        <CoachMovementLibrary
+          key={`${coachId}/${workoutId}/${crossCoachBlockIdx}`}
+          onClose={() => setCrossCoachBlockIdx(null)}
+          workoutTarget={{
+            coachId,
+            tenantId: typeof originalData?.tenantId === 'string' ? originalData.tenantId : tenantId,
+            coachName: adminCoachOverride?.coachName,
+            onAdded: ({ id, data }) => {
+              if (data.coachId === coachId) addMovementToBlock(crossCoachBlockIdx, toMovementOption(id, data, coachId));
+              setCrossCoachBlockIdx(null);
+            },
+          }}
+        />
+      )}
+
       {/* ── Movement Picker Modal ───────────────────────────────────────── */}
       <ModalSheet
         visible={showMovementPicker}
@@ -3147,6 +3201,15 @@ export default function WorkoutFolderPage({
                 <Icon name="filter" size={18} color={showMovementPickerFilters ? '#F5A623' : '#8A95A3'} />
               </Pressable>
             </View>
+            {canAddCrossCoach && movementPickerBlockIdx !== null && (
+              <Pressable accessibilityRole="button" onPress={() => {
+                setCrossCoachBlockIdx(movementPickerBlockIdx);
+                setMovementPickerBlockIdx(null);
+                setShowMovementPicker(false);
+              }} style={{ paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
+                <Text style={{ color: '#8BE9D6', fontWeight: '700' }}>Browse All Coaches</Text>
+              </Pressable>
+            )}
             {showMovementPickerFilters && (
               <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>

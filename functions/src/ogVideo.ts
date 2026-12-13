@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as admin from 'firebase-admin';
+import { allowsWorkoutLinkPreview } from './workoutPreviewPrivacy';
 import * as fs from 'fs';
 import * as https from 'https';
 import * as http from 'http';
@@ -145,7 +146,7 @@ export async function generateWorkoutOgVideo(
   for (const block of blocks) {
     if (SPECIAL_BLOCK_TYPES.has(block?.type || '')) continue;
     const mvs = (Array.isArray(block.movements) ? block.movements : [])
-      .filter((mv: any) => mv && mv.showOnPreview !== false);
+      .filter(allowsWorkoutLinkPreview);
     rawMovements.push(...mvs);
   }
   const tileMvs = rawMovements.slice(0, MAX_TILES);

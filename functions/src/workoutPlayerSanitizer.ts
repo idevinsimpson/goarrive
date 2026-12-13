@@ -14,6 +14,8 @@
  * pass the full doc, so the bug only shows on share links).
  */
 
+import { allowsGuestWorkoutMovement } from './workoutPreviewPrivacy';
+
 export interface CanonicalMovement {
   voiceUrl: string;
   name: string;
@@ -73,7 +75,7 @@ export function sanitizePlayerBlock(
     name: block.name || '',
     label: block.label || '',
     description: block.description || '',
-    movements: (block.movements || []).map((m: any) =>
+    movements: (block.movements || []).filter(allowsGuestWorkoutMovement).map((m: any) =>
       sanitizePlayerMovement(m, m.movementId ? movementCanonical[m.movementId] : undefined),
     ),
     restBetweenSets: block.restBetweenSets || 0,

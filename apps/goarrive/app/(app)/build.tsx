@@ -59,11 +59,13 @@ import { useAuth } from '../../lib/AuthContext';
 import { ModuleGate } from '../../lib/useCoachModules';
 import { db, functions } from '../../lib/firebase';
 import { duplicatePlaybookFields } from '../../lib/playbookClone';
+import { copyPlaybackFields } from '../../lib/coachMovementLibrary';
 import { httpsCallable } from 'firebase/functions';
 import { TAB_BAR_STYLE, CONTENT_BOTTOM_CLEARANCE } from '../../lib/tabBarStyle';
 import { AppHeader } from '../../components/AppHeader';
 import { Icon } from '../../components/Icon';
 import MovementDetail from '../../components/MovementDetail';
+import CoachMovementLibrary from '../../components/CoachMovementLibrary';
 import MovementForm from '../../components/MovementForm';
 import MovementVariationModal from '../../components/MovementVariationModal';
 import WorkoutDetail from '../../components/WorkoutDetail';
@@ -170,6 +172,7 @@ function toBlockMov(m: any) {
     sets: 1,
     thumbnailUrl: m.thumbnailUrl ?? m.mediaUrl ?? undefined,
     posterUrl: m.posterUrl ?? m.thumbnailImageUrl ?? undefined,
+    ...(m.isCoachLibraryCopy === true ? copyPlaybackFields(m) : {}),
   };
   if (m.swapSides) {
     next.swapSides = true;
@@ -567,7 +570,10 @@ function TrayChipMosaic({ previews, width, height }: { previews: any[]; width: n
 }
 
 function BuildScreenInner() {
-  const { user, claims, effectiveUid } = useAuth();
+  const { user, claims, effectiveUid, adminCoachOverride } = useAuth();
+  const [showCoachMovementLibrary, setShowCoachMovementLibrary] = useState(false);
+  const canBrowseCoachMovements = !!user && !adminCoachOverride && (claims?.role === 'platformAdmin' || claims?.admin === true);
+  useEffect(() => { setShowCoachMovementLibrary(false); }, [user?.uid, canBrowseCoachMovements]);
   const coachId = effectiveUid || claims?.coachId || user?.uid || '';
   const { cols, cardWidth, cardHeight } = useGridLayout();
 
@@ -669,6 +675,7 @@ function BuildScreenInner() {
   const [newPbFolderSync, setNewPbFolderSync] = useState(true);
 
   const tenantId = claims?.tenantId ?? '';
+  const workoutTenantId = adminCoachOverride?.coachId ?? tenantId;
 
   // ── Drag & Drop state ──────────────────────────────────────────────────
   const ghostX = useSharedValue(0);
@@ -2942,9 +2949,10 @@ function BuildScreenInner() {
       <View style={s.root}>
         <AppHeader />
         <WorkoutFolderPage
+          key={`${coachId}/${openWorkoutId}`}
           workoutId={openWorkoutId}
           coachId={coachId}
-          tenantId={tenantId}
+          tenantId={workoutTenantId}
           onBack={() => setOpenWorkoutId(null)}
           onOpenMovement={(m: any) => setSelectedMovement(m)}
           onDuplicated={(newId: string) => setOpenWorkoutId(newId)}
@@ -3008,6 +3016,15 @@ function BuildScreenInner() {
       }}
     >
       <AppHeader />
+      {canBrowseCoachMovements && !currentFolderId && !currentPlaybook && (
+        <Pressable accessibilityRole="button" onPress={() => setShowCoachMovementLibrary(true)}
+          style={{ alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}>
+          <Text style={{ color: '#8BE9D6', fontWeight: '700' }}>All Coaches · Movements</Text>
+        </Pressable>
+      )}
+      {canBrowseCoachMovements && showCoachMovementLibrary && (
+        <CoachMovementLibrary key={effectiveUid} onClose={() => setShowCoachMovementLibrary(false)} />
+      )}
 
       {/* Folder / playbook header — mirrors the workout screen: back arrow,
           Build / crumbs, tappable title to rename. Also a drag drop-zone:
@@ -3792,7 +3809,7 @@ function BuildScreenInner() {
                      name: 'Untitled Workout',
                      description: '',
                      coachId,
-                     tenantId,
+                     tenantId: workoutTenantId,
                      blocks: [
                        {
                          type: 'Circuit',

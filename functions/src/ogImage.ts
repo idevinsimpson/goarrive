@@ -15,6 +15,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as admin from 'firebase-admin';
+import { allowsWorkoutLinkPreview } from './workoutPreviewPrivacy';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -114,7 +115,7 @@ export function collectOgGroups(workout: Record<string, any>): { groups: OgGroup
       continue;
     }
     const movements = (Array.isArray(block.movements) ? block.movements : [])
-      .filter((mv: any) => mv && mv.showOnPreview !== false);
+      .filter(allowsWorkoutLinkPreview);
     if (movements.length === 0) continue;
     const kind = movements.length === 1 ? 'Tabata' : movements.length === 2 ? 'Superset' : 'Circuit';
     const rounds = Number(block.rounds ?? block.sets ?? 1) || 1;
